@@ -258,6 +258,52 @@ class BetweenBoundsMySqlIT extends AbstractIntegrationTest {
             .containsExactly(D.minusDays(1), D, D.plusDays(1));
     }
 
+    @Test
+    void calendarCompletionMonthIncludesFirstAndLastDaysOnly() {
+        LocalDate first = LocalDate.of(2026, 10, 1);
+        LocalDate last = LocalDate.of(2026, 10, 31);
+        completionRepository.saveAllAndFlush(List.of(
+            new HabitCompletion(habitA, first.minusDays(1)),
+            new HabitCompletion(habitA, first),
+            new HabitCompletion(habitA, last),
+            new HabitCompletion(habitA, last.plusDays(1)),
+            new HabitCompletion(excludedHabit, first)
+        ));
+
+        assertThat(completionRepository
+            .findByHabitIdAndCompletedOnBetweenOrderByCompletedOnAsc(habitA, first, last))
+            .extracting(HabitCompletion::getCompletedOn)
+            .containsExactly(first, last);
+    }
+
+    // Separate invocations respect the one-skip-per-habit/month constraint.
+    @ParameterizedTest
+    @ValueSource(ints = {0, 30})
+    void calendarSkipMonthIncludesFirstAndLastDays(int offset) {
+        LocalDate date = LocalDate.of(2026, 10, 1).plusDays(offset);
+
+        assertThat(calendarSkipsAround(date)).extracting(HabitSkip::skippedOn).containsExactly(date);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {-1, 31})
+    void calendarSkipMonthExcludesNeighbouringDays(int offset) {
+        LocalDate date = LocalDate.of(2026, 10, 1).plusDays(offset);
+
+        assertThat(calendarSkipsAround(date)).isEmpty();
+    }
+
+    private List<HabitSkip> calendarSkipsAround(LocalDate date) {
+        skipRepository.saveAllAndFlush(List.of(
+            new HabitSkip(habitA, date),
+            new HabitSkip(excludedHabit, date)
+        ));
+
+        return skipRepository.findByHabitIdAndSkippedOnBetween(
+            habitA, LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 31)
+        );
+    }
+
     private String mysqlVersion() {
         return jdbcTemplate.queryForObject("SELECT VERSION()", String.class);
     }

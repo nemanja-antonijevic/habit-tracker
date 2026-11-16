@@ -6,6 +6,7 @@ import com.nantonijevic.habits.client.ResolvedClientTier;
 import com.nantonijevic.habits.domain.Habit;
 import com.nantonijevic.habits.dto.BulkCompleteRequest;
 import com.nantonijevic.habits.dto.BulkCompleteResponse;
+import com.nantonijevic.habits.dto.CalendarDayResponse;
 import com.nantonijevic.habits.dto.CreateHabitRequest;
 import com.nantonijevic.habits.dto.DueTodayCountResponse;
 import com.nantonijevic.habits.dto.HabitCompletionRateResponse;
@@ -37,6 +38,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.net.URI;
 import java.time.Clock;
@@ -398,6 +400,23 @@ public class HabitController {
                 context.clientId(),
                 id
             );
+    }
+
+    @GetMapping("/{id}/calendar")
+    public Map<LocalDate, CalendarDayResponse> getCalendar(
+        @PathVariable Long id,
+        @RequestParam String month,
+        @ResolvedClientTier ClientContext context
+    ) {
+        if (!month.matches("[0-9]{4}-(0[1-9]|1[0-2])")) {
+            throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST, "month must use YYYY-MM"
+            );
+        }
+
+        return habitQueryService.getCalendar(
+            context.clientId(), id, YearMonth.parse(month)
+        );
     }
 
     @GetMapping("/{id}/streak-history")

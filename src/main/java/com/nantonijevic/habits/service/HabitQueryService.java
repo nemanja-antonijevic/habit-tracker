@@ -2,10 +2,12 @@ package com.nantonijevic.habits.service;
 
 import com.nantonijevic.habits.config.RedisCacheConfig;
 import com.nantonijevic.habits.domain.Habit;
+import com.nantonijevic.habits.domain.HabitCalendarClassifier;
 import com.nantonijevic.habits.domain.HabitCompletion;
 import com.nantonijevic.habits.domain.HabitCompletionStat;
 import com.nantonijevic.habits.domain.HabitNotFoundException;
 import com.nantonijevic.habits.domain.HabitSkip;
+import com.nantonijevic.habits.dto.CalendarDayResponse;
 import com.nantonijevic.habits.dto.HabitCompletionRateResponse;
 import com.nantonijevic.habits.dto.HabitDashboardResponse;
 import com.nantonijevic.habits.dto.HabitStatsView;
@@ -287,6 +289,58 @@ public class HabitQueryService {
         return Collections.unmodifiableMap(
             breakdown
         );
+    }
+
+    @Transactional(readOnly = true)
+    public Map<LocalDate, CalendarDayResponse> getCalendar(
+        Long ownerId,
+        Long habitId,
+        YearMonth month
+    ) {
+        Habit habit = findOwnedHabit(ownerId, habitId);
+        LocalDate createdDate = habitCreationDate(habit);
+        LocalDate today = LocalDate.now(clock);
+        LocalDate firstDay = month.atDay(1);
+        LocalDate lastDay = month.atEndOfMonth();
+
+        // Entire months outside the habit's lifetime contain no recorded events.
+        boolean readHistory = !lastDay.isBefore(createdDate)
+            && !firstDay.isAfter(today);
+
+        Set<LocalDate> completedDates = readHistory
+            ? completionRepository
+                .findByHabitIdAndCompletedOnBetweenOrderByCompletedOnAsc(
+                    habitId, firstDay, lastDay
+                )
+                .stream()
+                .map(HabitCompletion::getCompletedOn)
+                .collect(Collectors.toUnmodifiableSet())
+            : Set.of();
+
+        Set<LocalDate> skippedDates = readHistory
+            ? skipRepository
+                .findByHabitIdAndSkippedOnBetween(
+                    habitId, firstDay, lastDay
+                )
+                .stream()
+                .map(HabitSkip::skippedOn)
+                .collect(Collectors.toUnmodifiableSet())
+            : Set.of();
+
+        Set<DayOfWeek> scheduledDays = habit.getScheduledDays();
+        Map<LocalDate, CalendarDayResponse> calendar = new LinkedHashMap<>();
+
+        for (int day = 1; day <= month.lengthOfMonth(); day++) {
+            LocalDate date = month.atDay(day);
+            calendar.put(date, new CalendarDayResponse(
+                HabitCalendarClassifier.classify(
+                    date, createdDate, today, scheduledDays,
+                    completedDates, skippedDates
+                )
+            ));
+        }
+
+        return Collections.unmodifiableMap(calendar);
     }
 
     @Transactional(readOnly = true)

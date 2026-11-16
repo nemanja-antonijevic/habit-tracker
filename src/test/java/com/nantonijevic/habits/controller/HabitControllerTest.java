@@ -4,7 +4,9 @@ import com.nantonijevic.habits.client.ClientContext;
 import com.nantonijevic.habits.client.ClientTier;
 import com.nantonijevic.habits.client.HabitResponseTransformer;
 import com.nantonijevic.habits.domain.Habit;
+import com.nantonijevic.habits.domain.HabitCalendarStatus;
 import com.nantonijevic.habits.domain.HabitSkip;
+import com.nantonijevic.habits.dto.CalendarDayResponse;
 import com.nantonijevic.habits.dto.MonthlyBreakdownResponse;
 import com.nantonijevic.habits.dto.StreakSeriesResponse;
 import com.nantonijevic.habits.dto.WeekdayBreakdownResponse;
@@ -50,6 +52,22 @@ class HabitControllerTest {
 
     @Mock
     private HabitSkipService habitSkipService;
+
+    @Test
+    void calendarForwardsOwnerHabitAndMonth() {
+        YearMonth month = YearMonth.of(2026, 11);
+        Map<LocalDate, CalendarDayResponse> response = Map.of(
+            month.atDay(1), new CalendarDayResponse(HabitCalendarStatus.MISSED)
+        );
+        when(habitQueryService.getCalendar(OWNER_ID, 42L, month)).thenReturn(response);
+        HabitController controller = new HabitController(
+            habitCommandService, habitQueryService, Clock.systemUTC(),
+            habitResponseTransformer, habitSkipService
+        );
+
+        assertThat(controller.getCalendar(42L, month.toString(), CLIENT_CONTEXT)).isSameAs(response);
+        verify(habitQueryService).getCalendar(OWNER_ID, 42L, month);
+    }
 
     @Test
     void completeUsesInjectedClockForBusinessDate() {

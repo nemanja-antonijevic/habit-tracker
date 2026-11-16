@@ -76,7 +76,8 @@ class HabitControllerIntegrationTest extends AbstractIntegrationTest {
         COMPLETION_RATE,
         WEEKDAY_BREAKDOWN,
         MONTHLY_BREAKDOWN,
-        STREAK_HISTORY
+        STREAK_HISTORY,
+        CALENDAR
     }
 
     @Autowired
@@ -1212,6 +1213,9 @@ class HabitControllerIntegrationTest extends AbstractIntegrationTest {
                     )
                         .param("from", "2026-08-01")
                         .param("to", "2026-08-31");
+                case CALENDAR ->
+                    get("/habits/{id}/calendar", foreignHabit.getId())
+                        .param("month", "2026-11");
                 case MONTHLY_BREAKDOWN ->
                     get(
                         "/habits/{id}/monthly-breakdown",
