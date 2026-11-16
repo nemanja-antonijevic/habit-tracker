@@ -52,6 +52,9 @@ Docker-dependent tests (Redis and MySQL via Testcontainers) are named `*IT` and 
 - `GET /habits/{id}/streak-history?from=YYYY-MM-DD&to=YYYY-MM-DD` returns complete streak runs
   intersecting an inclusive date window; skips may bridge a run but do not count as completions.
 
+- `GET /habits/{id}/calendar?month=YYYY-MM` returns every day of a month with its calendar status,
+  reading completions and skips directly from the authoritative tables.
+
 ## Design decisions
 
 - Architectural decisions: [docs/adr/](docs/adr/README.md)

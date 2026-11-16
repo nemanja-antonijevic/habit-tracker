@@ -220,3 +220,6 @@ curl -s "http://localhost:8080/habits/due-today" -H "$KEY"
 # dueToday, completedToday, activeStreaks, longestActiveStreak, totalHabits
 curl -s http://localhost:8080/habits/stats -H "$KEY"
 ```
+
+# 23. Habit calendar (month is required, YYYY-MM)
+curl -s "http://localhost:8080/habits/1/calendar?month=2026-11" -H "$KEY"

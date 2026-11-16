@@ -63,6 +63,7 @@ Filtering applies to all endpoints that return `HabitResponse`, including pagina
 | 20 | `GET` | `/habits/{id}/weekday-breakdown` | Completion rate over a window, split by weekday | Read model (Kafka projection) |
 | 21 | `GET` | `/habits/{id}/monthly-breakdown` | Completions per calendar month, from creation to today | Read model (Kafka projection) |
 | 22 | `GET` | `/habits/{id}/streak-history` | Streak series intersecting a date window | Write (direct read) |
+| 23 | `GET` | `/habits/{id}/calendar` | Daily statuses for one calendar month | Write (direct read) |
 
 ## Data model
 
@@ -127,6 +128,14 @@ Count for one calendar month. Returned by endpoint 21, as the value of a map key
 | Field | Type | Description |
 |-------|------|-------------|
 | `completed` | `long` | Number of completions recorded in that month, within the habit's lifetime window |
+
+### CalendarDayResponse
+
+Status for one calendar day. Returned by endpoint 23 as the value of a map keyed by ISO date (`YYYY-MM-DD`).
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `status` | `string` | `COMPLETED`, `SKIPPED`, `BEFORE_CREATION`, `NOT_SCHEDULED`, `PENDING`, or `MISSED` |
 
 ### StreakSeriesResponse
 
@@ -862,3 +871,68 @@ Behavior:
   and has no history cutoff.
 - Historical schedule changes are not retained for this calculation. The current schedule is used
   throughout the requested history.
+
+## 23. Habit calendar
+
+```
+GET /habits/{id}/calendar?month=YYYY-MM
+```
+
+`month` is required and must have exactly four year digits and two month digits, for example
+`2026-11`. The response is a map of ISO dates to [CalendarDayResponse](#calendardayresponse),
+with every day of the requested month in ascending order.
+
+Example entries from November 2026 (the actual response contains all 30 days):
+
+```json
+{
+  "2026-11-01": { "status": "BEFORE_CREATION" },
+  "2026-11-07": { "status": "COMPLETED" },
+  "2026-11-08": { "status": "SKIPPED" },
+  "2026-11-09": { "status": "MISSED" },
+  "2026-11-16": { "status": "PENDING" },
+  "2026-11-17": { "status": "NOT_SCHEDULED" }
+}
+```
+
+The first matching status wins, in this order:
+
+| Status | Condition |
+|--------|-----------|
+| `COMPLETED` | An authoritative completion exists on the date |
+| `SKIPPED` | A skip exists on the date |
+| `BEFORE_CREATION` | The date is strictly before the habit's creation date |
+| `NOT_SCHEDULED` | The weekday is outside the habit's current schedule |
+| `PENDING` | Scheduled and today or later, with no completion or skip |
+| `MISSED` | Scheduled and strictly before today, with no completion or skip |
+
+| HTTP status | Condition |
+|-------------|-----------|
+| `200` | Calendar returned, including future months and months before creation |
+| `400` | Missing or malformed `month` (e.g. `2026-13`, `2026-1`, `2026-11-05`), or non-numeric `id` |
+| `401` | Missing, unknown, or revoked `X-Api-Key` |
+| `404` | Habit does not exist or belongs to another client |
+
+Behavior:
+- **Every day appears.** There are exactly `YearMonth.lengthOfMonth()` entries, including leap days.
+- **Calendar boundaries use the business clock.** Creation date and today use the application `Clock`
+  and its time zone. Today is `PENDING` when scheduled and still undone.
+- **Recorded events take precedence.** A completion stays `COMPLETED` after its weekday is removed
+  from the schedule; a skip similarly stays `SKIPPED`. A completion wins if a corrupt date has both
+  records. Within a month overlapping the habit's lifetime, recorded events also win before creation.
+- **Months outside the habit's lifetime are valid.** An entire month before creation is all
+  `BEFORE_CREATION`; an entire future month is `PENDING` / `NOT_SCHEDULED`. Neither history repository
+  is read for these months, so even inconsistent records there do not override these responses.
+- **Authoritative, immediate reads.** Both `habit_completions` and `habit_skips` are queried with
+  inclusive first-day and last-day bounds. The Kafka projection is not used.
+- **Archived habits stay readable.** Ownership controls access.
+- **Read-only.** The endpoint is not cached, changes nothing, and publishes no `DashboardChangedEvent`.
+
+### Known limitations
+
+- **Current schedule, not historical.** Changing `scheduledDays` can change past `MISSED` days to
+  `NOT_SCHEDULED`, or the reverse, as with `completion-rate` and `weekday-breakdown`.
+- **Archived habits keep trailing `MISSED` days.** There is no archive date; scheduled undone days
+  strictly before today remain `MISSED`, as `monthly-breakdown` keeps trailing zero months.
+- **Skipped day after a schedule change.** A recorded skip remains `SKIPPED` even if its weekday is
+  later removed from the schedule.
