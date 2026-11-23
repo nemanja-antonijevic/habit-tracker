@@ -12,6 +12,7 @@ import com.nantonijevic.habits.dto.HabitCompletionRateResponse;
 import com.nantonijevic.habits.dto.HabitDashboardResponse;
 import com.nantonijevic.habits.dto.HabitStatsView;
 import com.nantonijevic.habits.dto.MonthlyBreakdownResponse;
+import com.nantonijevic.habits.dto.StreakAtRiskResponse;
 import com.nantonijevic.habits.dto.StreakSeriesResponse;
 import com.nantonijevic.habits.dto.WeekdayBreakdownResponse;
 import com.nantonijevic.habits.exception.InvalidDateRangeException;
@@ -36,6 +37,7 @@ import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -178,6 +180,47 @@ public class HabitQueryService {
             pageable,
             filtered.size()
         );
+    }
+
+    @Transactional(readOnly = true)
+    public List<StreakAtRiskResponse> getStreaksAtRisk(Long ownerId) {
+        LocalDate today = LocalDate.now(clock);
+        // Prefilter only to reduce the batch skip query. Habit.isStreakAtRisk
+        // remains the final authority and rechecks every eligibility condition.
+        List<Habit> candidates = habitMapper.findActive(ownerId)
+            .stream()
+            .filter(habit -> isDueToday(habit, today))
+            .filter(habit -> habit.getLastCompletedAt() != null)
+            .toList();
+
+        if (candidates.isEmpty()) {
+            return List.of();
+        }
+
+        LocalDate earliestCompletion = candidates.stream()
+            .map(habit -> LocalDate.ofInstant(habit.getLastCompletedAt(), clock.getZone()))
+            .min(LocalDate::compareTo)
+            .orElseThrow();
+        List<Long> habitIds = candidates.stream().map(Habit::getId).toList();
+        Map<Long, Set<LocalDate>> skipsByHabit = skipRepository
+            .findByHabitIdInAndSkippedOnBetween(habitIds, earliestCompletion, today)
+            .stream()
+            .collect(Collectors.groupingBy(
+                HabitSkip::habitId,
+                Collectors.mapping(HabitSkip::skippedOn, Collectors.toUnmodifiableSet())
+            ));
+
+        return candidates.stream()
+            .filter(habit -> habit.isStreakAtRisk(
+                today, clock.getZone(), skipsByHabit.getOrDefault(habit.getId(), Set.of())
+            ))
+            .map(habit -> new StreakAtRiskResponse(
+                habit.getId(), habit.getName(), habit.getCurrentStreak()
+            ))
+            .sorted(Comparator.comparingInt(StreakAtRiskResponse::currentStreak).reversed()
+                .thenComparing(StreakAtRiskResponse::name)
+                .thenComparing(StreakAtRiskResponse::id))
+            .toList();
     }
 
     @Transactional(readOnly = true)

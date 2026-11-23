@@ -8,6 +8,7 @@ import com.nantonijevic.habits.domain.HabitCalendarStatus;
 import com.nantonijevic.habits.domain.HabitSkip;
 import com.nantonijevic.habits.dto.CalendarDayResponse;
 import com.nantonijevic.habits.dto.MonthlyBreakdownResponse;
+import com.nantonijevic.habits.dto.StreakAtRiskResponse;
 import com.nantonijevic.habits.dto.StreakSeriesResponse;
 import com.nantonijevic.habits.dto.WeekdayBreakdownResponse;
 import com.nantonijevic.habits.service.HabitCommandService;
@@ -31,6 +32,7 @@ import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -52,6 +54,19 @@ class HabitControllerTest {
 
     @Mock
     private HabitSkipService habitSkipService;
+
+    @Test
+    void streaksAtRiskForwardsOwnerWithoutTierTransformation() {
+        var response = List.of(new StreakAtRiskResponse(42L, "Read", 3));
+        when(habitQueryService.getStreaksAtRisk(OWNER_ID)).thenReturn(response);
+        HabitController controller = new HabitController(
+            habitCommandService, habitQueryService, Clock.systemUTC(),
+            habitResponseTransformer, habitSkipService
+        );
+        assertThat(controller.getStreaksAtRisk(CLIENT_CONTEXT)).isSameAs(response);
+        verify(habitQueryService).getStreaksAtRisk(OWNER_ID);
+        verifyNoInteractions(habitResponseTransformer);
+    }
 
     @Test
     void calendarForwardsOwnerHabitAndMonth() {

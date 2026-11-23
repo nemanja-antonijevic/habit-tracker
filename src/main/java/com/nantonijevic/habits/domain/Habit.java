@@ -429,6 +429,31 @@ public class Habit {
         return 0;
     }
 
+    public boolean isStreakAtRisk(
+        LocalDate today,
+        ZoneId zone,
+        Set<LocalDate> skippedDates
+    ) {
+        Objects.requireNonNull(today, "today must not be null");
+        Objects.requireNonNull(zone, "zone must not be null");
+        Objects.requireNonNull(skippedDates, "skippedDates must not be null");
+
+        if (archived
+            || !isScheduledFor(today)
+            || wasCompletedOn(today, zone)
+            || skippedDates.contains(today)
+            || currentStreak <= 0
+            || lastCompletedAt == null) {
+            return false;
+        }
+
+        return isStreakAliveGiven(
+            LocalDate.ofInstant(lastCompletedAt, zone),
+            today,
+            skippedDates
+        );
+    }
+
     public void validateSkipOn(
         LocalDate date,
         ZoneId zone

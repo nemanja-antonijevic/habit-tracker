@@ -4,8 +4,11 @@ import com.nantonijevic.habits.AbstractIntegrationTest;
 import com.nantonijevic.habits.domain.Habit;
 import com.nantonijevic.habits.domain.HabitCompletion;
 import com.nantonijevic.habits.domain.HabitSkip;
+import com.nantonijevic.habits.dto.StreakAtRiskResponse;
 import com.nantonijevic.habits.repository.HabitCompletionRepository;
+import com.nantonijevic.habits.repository.HabitMapper;
 import com.nantonijevic.habits.repository.HabitSkipRepository;
+import com.nantonijevic.habits.service.HabitQueryService;
 import com.nantonijevic.habits.support.HabitTestFixtureRepository;
 import com.nantonijevic.habits.support.InternalApiClientFixture;
 import org.junit.jupiter.api.BeforeEach;
@@ -23,8 +26,11 @@ import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -88,6 +94,9 @@ class BetweenBoundsMySqlIT extends AbstractIntegrationTest {
 
     @Autowired
     private HabitCompletionRepository completionRepository;
+
+    @Autowired
+    private HabitMapper riskHabitMapper;
 
     private Long habitA;
     private Long habitB;
@@ -302,6 +311,47 @@ class BetweenBoundsMySqlIT extends AbstractIntegrationTest {
         return skipRepository.findByHabitIdAndSkippedOnBetween(
             habitA, LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 31)
         );
+    }
+
+    @Test
+    void streakRiskBatchSkipReadIncludesBothBoundsAndExcludesOtherHabits() {
+        LocalDate first = LocalDate.of(2026, 10, 31);
+        LocalDate last = LocalDate.of(2026, 11, 1);
+        skipRepository.saveAllAndFlush(List.of(
+            new HabitSkip(habitA, first),
+            new HabitSkip(habitA, last),
+            new HabitSkip(habitB, first.minusDays(1)),
+            new HabitSkip(habitB, last.plusDays(1)),
+            new HabitSkip(excludedHabit, first)
+        ));
+        assertThat(skipRepository.findByHabitIdInAndSkippedOnBetween(List.of(habitA, habitB), first, last))
+            .extracting(HabitSkip::habitId, HabitSkip::skippedOn)
+            .containsExactlyInAnyOrder(tuple(habitA, first), tuple(habitA, last));
+    }
+
+    @Test
+    void streakRiskServiceUsesYesterdaySkipBridgeAndExcludesSkippedTodayOnMySql() {
+        ZoneId businessZone = ZoneId.of("Europe/Belgrade");
+        Clock businessClock = Clock.fixed(Instant.parse("2026-11-01T12:00:00Z"), businessZone);
+        LocalDate businessToday = LocalDate.of(2026, 11, 1);
+        LocalDate lastCompletedDate = businessToday.minusDays(2);
+        for (Long habitId : List.of(habitA, habitB, excludedHabit)) {
+            // Persist a synchronous two-completion streak on the requested ownerId.
+            jdbcTemplate.update(
+                "UPDATE habits SET current_streak = 2, last_completed_at = ? WHERE id = ?",
+                Timestamp.from(lastCompletedDate.atStartOfDay(businessZone).toInstant()), habitId
+            );
+        }
+        skipRepository.saveAllAndFlush(List.of(
+            new HabitSkip(habitA, businessToday.minusDays(1)),
+            new HabitSkip(habitA, businessToday),
+            new HabitSkip(habitB, businessToday.minusDays(1))
+        ));
+        var habitQueryService = new HabitQueryService(
+            null, riskHabitMapper, completionRepository, null, businessClock, skipRepository
+        );
+        Long ownerId = jdbcTemplate.queryForObject("SELECT owner_id FROM habits WHERE id = ?", Long.class, habitA);
+        assertThat(habitQueryService.getStreaksAtRisk(ownerId)).extracting(StreakAtRiskResponse::id).containsExactly(habitB);
     }
 
     private String mysqlVersion() {

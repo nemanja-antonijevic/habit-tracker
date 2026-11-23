@@ -17,6 +17,7 @@ import com.nantonijevic.habits.dto.HabitSkipResponse;
 import com.nantonijevic.habits.dto.HabitStatsResponse;
 import com.nantonijevic.habits.dto.HabitStatsView;
 import com.nantonijevic.habits.dto.MonthlyBreakdownResponse;
+import com.nantonijevic.habits.dto.StreakAtRiskResponse;
 import com.nantonijevic.habits.dto.StreakSeriesResponse;
 import com.nantonijevic.habits.dto.UpdateHabitRequest;
 import com.nantonijevic.habits.dto.WeekdayBreakdownResponse;
@@ -433,6 +434,13 @@ public class HabitController {
                 from,
                 to
             );
+    }
+
+    @GetMapping("/streaks-at-risk")
+    public List<StreakAtRiskResponse> getStreaksAtRisk(
+        @ResolvedClientTier ClientContext context
+    ) {
+        return habitQueryService.getStreaksAtRisk(context.clientId());
     }
 
     @GetMapping("/due-today")
