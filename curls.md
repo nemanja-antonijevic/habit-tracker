@@ -223,3 +223,7 @@ curl -s http://localhost:8080/habits/stats -H "$KEY"
 
 # 23. Habit calendar (month is required, YYYY-MM)
 curl -s "http://localhost:8080/habits/1/calendar?month=2026-11" -H "$KEY"
+
+
+# 24. Streaks at risk (no parameters)
+curl -s http://localhost:8080/habits/streaks-at-risk -H "$KEY"

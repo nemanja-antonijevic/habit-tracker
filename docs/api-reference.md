@@ -64,6 +64,7 @@ Filtering applies to all endpoints that return `HabitResponse`, including pagina
 | 21 | `GET` | `/habits/{id}/monthly-breakdown` | Completions per calendar month, from creation to today | Read model (Kafka projection) |
 | 22 | `GET` | `/habits/{id}/streak-history` | Streak series intersecting a date window | Write (direct read) |
 | 23 | `GET` | `/habits/{id}/calendar` | Daily statuses for one calendar month | Write (direct read) |
+| 24 | `GET` | `/habits/streaks-at-risk` | Live streaks that need a completion today | Write (direct read) |
 
 ## Data model
 
@@ -128,6 +129,17 @@ Count for one calendar month. Returned by endpoint 21, as the value of a map key
 | Field | Type | Description |
 |-------|------|-------------|
 | `completed` | `long` | Number of completions recorded in that month, within the habit's lifetime window |
+
+### StreakAtRiskResponse
+
+One habit whose positive live streak needs a completion today. Returned by endpoint 24 as an
+unpaginated array, with identical fields for all client tiers.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | `long` | Habit ID |
+| `name` | `string` | Habit name |
+| `currentStreak` | `int` | Positive streak from the synchronous habit row, checked for liveness with skips |
 
 ### CalendarDayResponse
 
@@ -936,3 +948,57 @@ Behavior:
   strictly before today remain `MISSED`, as `monthly-breakdown` keeps trailing zero months.
 - **Skipped day after a schedule change.** A recorded skip remains `SKIPPED` even if its weekday is
   later removed from the schedule.
+
+
+## 24. Streaks at risk
+
+```
+GET /habits/streaks-at-risk
+```
+
+There are no request parameters. The endpoint answers which of the caller's streaks will break
+if their scheduled habits are not completed today. The result is a subset of `due-today`.
+
+**Response:** `200 OK`, an unpaginated array of [StreakAtRiskResponse](#streakatriskresponse),
+ordered by `currentStreak` descending, then `name` ascending (Java string order), then `id` ascending:
+
+```json
+[
+  { "id": 7, "name": "Read", "currentStreak": 12 },
+  { "id": 2, "name": "Walk", "currentStreak": 4 }
+]
+```
+
+| Status | Condition |
+|--------|-----------|
+| `200` | Ranking returned; an empty result is `[]` |
+| `401` | Missing, unknown, or revoked `X-Api-Key` |
+
+Behavior:
+- **All five conditions must hold.** The habit is active, scheduled today, not completed today,
+  not skipped today, and has a positive streak still alive today. A habit without a last completion
+  or with a stored streak of zero is never returned.
+- **Synchronous source of truth.** The streak and last completion come from the habit row.
+  `Habit.isStreakAtRisk` checks liveness through `isStreakAliveGiven` using recorded skips.
+  Neither `HabitResponse.effectiveCurrentStreak` nor the Kafka projection is used.
+- **One batch skip read.** Scheduled, not-completed-today candidates with a last completion are
+  loaded for the caller. Their skips are read in one inclusive `BETWEEN` from the earliest last
+  completion date to today, then grouped by habit ID. No per-habit queries are made; when there
+  are no candidates, the skip repository is not called.
+- **Business clock.** Today and last-completion dates use the injected application `Clock` and
+  its business time zone.
+- **Ownership and tiers.** Only the caller's active habits are considered. Every tier sees exactly
+  `id`, `name` and `currentStreak`; no `HabitResponseTransformer` is applied.
+- **Literal route.** `/habits/streaks-at-risk` is selected instead of `/{id}`.
+- **Read-only.** Not cached, no state changes, and no `DashboardChangedEvent` is published.
+
+### Known limitations
+
+- **Two existing streak definitions.** `HabitResponse.currentStreak` ignores skips, while stats,
+  the dashboard and this endpoint honor them. Stats and the dashboard use an eventually consistent
+  Kafka projection; this endpoint uses the synchronous row. The new endpoint does not change the
+  older APIs. The domain difference for a skip bridge is reproduced in a unit test; the relative
+  legacy HTTP responses have not been measured here.
+- **Current schedule, not historical.** Schedule changes can alter streak liveness, as with
+  `streak-history` and `calendar`.
+- **Point-in-time answer.** A later completion removes the habit from the ranking on the next request.

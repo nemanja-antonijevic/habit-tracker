@@ -55,6 +55,9 @@ Docker-dependent tests (Redis and MySQL via Testcontainers) are named `*IT` and 
 - `GET /habits/{id}/calendar?month=YYYY-MM` returns every day of a month with its calendar status,
   reading completions and skips directly from the authoritative tables.
 
+- `GET /habits/streaks-at-risk` ranks positive live streaks that need a completion today,
+  using the synchronous habit row and one batch skip read.
+
 ## Design decisions
 
 - Architectural decisions: [docs/adr/](docs/adr/README.md)
