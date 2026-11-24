@@ -16,6 +16,7 @@ import com.nantonijevic.habits.dto.HabitResponse;
 import com.nantonijevic.habits.dto.HabitSkipResponse;
 import com.nantonijevic.habits.dto.HabitStatsResponse;
 import com.nantonijevic.habits.dto.HabitStatsView;
+import com.nantonijevic.habits.dto.LeaderboardEntryResponse;
 import com.nantonijevic.habits.dto.MonthlyBreakdownResponse;
 import com.nantonijevic.habits.dto.StreakAtRiskResponse;
 import com.nantonijevic.habits.dto.StreakSeriesResponse;
@@ -24,6 +25,7 @@ import com.nantonijevic.habits.dto.WeekdayBreakdownResponse;
 import com.nantonijevic.habits.service.HabitCommandService;
 import com.nantonijevic.habits.service.HabitQueryService;
 import com.nantonijevic.habits.service.HabitSkipService;
+import com.nantonijevic.habits.service.LeaderboardMetric;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -52,6 +54,8 @@ import java.util.Map;
 @RestController
 @RequestMapping("/habits")
 public class HabitController {
+
+    private static final String LEADERBOARD_LIMIT_MESSAGE = "limit must be an integer in 1..50";
 
     private final HabitCommandService habitCommandService;
 
@@ -434,6 +438,38 @@ public class HabitController {
                 from,
                 to
             );
+    }
+
+    @GetMapping("/leaderboard")
+    public List<LeaderboardEntryResponse> getLeaderboard(
+        @RequestParam String metric,
+        @RequestParam(required = false) String limit,
+        @ResolvedClientTier ClientContext context
+    ) {
+        LeaderboardMetric parsedMetric = switch (metric) {
+            case "currentStreak" -> LeaderboardMetric.CURRENT_STREAK;
+            case "longestStreak" -> LeaderboardMetric.LONGEST_STREAK;
+            case "completionCount" -> LeaderboardMetric.COMPLETION_COUNT;
+            default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown leaderboard metric");
+        };
+
+        return habitQueryService.getLeaderboard(
+            context.clientId(), parsedMetric, parseLeaderboardLimit(limit)
+        );
+    }
+
+    private int parseLeaderboardLimit(String limit) {
+        String requestedLimit = limit == null ? "10" : limit;
+        // At most two digits: no sign, no overflow, so parseInt cannot fail.
+        if (!requestedLimit.matches("[0-9]{1,2}")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, LEADERBOARD_LIMIT_MESSAGE);
+        }
+
+        int parsedLimit = Integer.parseInt(requestedLimit);
+        if (parsedLimit < 1 || parsedLimit > 50) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, LEADERBOARD_LIMIT_MESSAGE);
+        }
+        return parsedLimit;
     }
 
     @GetMapping("/streaks-at-risk")

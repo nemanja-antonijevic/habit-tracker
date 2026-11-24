@@ -4,11 +4,13 @@ import com.nantonijevic.habits.AbstractIntegrationTest;
 import com.nantonijevic.habits.domain.Habit;
 import com.nantonijevic.habits.domain.HabitCompletion;
 import com.nantonijevic.habits.domain.HabitSkip;
+import com.nantonijevic.habits.dto.LeaderboardEntryResponse;
 import com.nantonijevic.habits.dto.StreakAtRiskResponse;
 import com.nantonijevic.habits.repository.HabitCompletionRepository;
 import com.nantonijevic.habits.repository.HabitMapper;
 import com.nantonijevic.habits.repository.HabitSkipRepository;
 import com.nantonijevic.habits.service.HabitQueryService;
+import com.nantonijevic.habits.service.LeaderboardMetric;
 import com.nantonijevic.habits.support.HabitTestFixtureRepository;
 import com.nantonijevic.habits.support.InternalApiClientFixture;
 import org.junit.jupiter.api.BeforeEach;
@@ -352,6 +354,35 @@ class BetweenBoundsMySqlIT extends AbstractIntegrationTest {
         );
         Long ownerId = jdbcTemplate.queryForObject("SELECT owner_id FROM habits WHERE id = ?", Long.class, habitA);
         assertThat(habitQueryService.getStreaksAtRisk(ownerId)).extracting(StreakAtRiskResponse::id).containsExactly(habitB);
+    }
+
+    @Test
+    void leaderboardBatchSkipsSpanEarliestCompletionAndKeepTheRecentStreakAlive() {
+        ZoneId businessZone = ZoneId.of("Europe/Belgrade");
+        LocalDate businessToday = LocalDate.of(2026, 11, 1);
+        Clock businessClock = Clock.fixed(Instant.parse("2026-11-01T12:00:00Z"), businessZone);
+        Long ownerId = jdbcTemplate.queryForObject("SELECT owner_id FROM habits WHERE id = ?", Long.class, habitA);
+        Habit oldStreakHabit = new Habit(ownerId, "Old streak", Instant.parse("2026-01-01T00:00:00Z"));
+        LocalDate oldLastCompletion = LocalDate.of(2026, 9, 29);
+        for (int daysBeforeLastCompletion = 29; daysBeforeLastCompletion >= 0; daysBeforeLastCompletion--) {
+            oldStreakHabit.complete(oldLastCompletion.minusDays(daysBeforeLastCompletion), businessZone);
+        }
+        habitFixtureRepository.save(oldStreakHabit);
+        Habit recentStreakHabit = new Habit(ownerId, "Recent streak", Instant.parse("2026-01-01T00:00:00Z"));
+        recentStreakHabit.complete(businessToday.minusDays(3), businessZone);
+        recentStreakHabit.complete(businessToday.minusDays(2), businessZone);
+        habitFixtureRepository.save(recentStreakHabit);
+        skipRepository.saveAllAndFlush(List.of(
+            new HabitSkip(oldStreakHabit.getId(), oldLastCompletion.plusDays(1)),
+            new HabitSkip(oldStreakHabit.getId(), businessToday.minusDays(1)),
+            new HabitSkip(recentStreakHabit.getId(), businessToday.minusDays(1))
+        ));
+        var habitQueryService = new HabitQueryService(
+            null, riskHabitMapper, completionRepository, null, businessClock, skipRepository
+        );
+
+        assertThat(habitQueryService.getLeaderboard(ownerId, LeaderboardMetric.CURRENT_STREAK, 10))
+            .containsExactly(new LeaderboardEntryResponse(1, recentStreakHabit.getId(), "Recent streak", 2));
     }
 
     private String mysqlVersion() {

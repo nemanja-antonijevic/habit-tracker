@@ -7,6 +7,7 @@ import com.nantonijevic.habits.domain.Habit;
 import com.nantonijevic.habits.domain.HabitCalendarStatus;
 import com.nantonijevic.habits.domain.HabitSkip;
 import com.nantonijevic.habits.dto.CalendarDayResponse;
+import com.nantonijevic.habits.dto.LeaderboardEntryResponse;
 import com.nantonijevic.habits.dto.MonthlyBreakdownResponse;
 import com.nantonijevic.habits.dto.StreakAtRiskResponse;
 import com.nantonijevic.habits.dto.StreakSeriesResponse;
@@ -14,6 +15,7 @@ import com.nantonijevic.habits.dto.WeekdayBreakdownResponse;
 import com.nantonijevic.habits.service.HabitCommandService;
 import com.nantonijevic.habits.service.HabitQueryService;
 import com.nantonijevic.habits.service.HabitSkipService;
+import com.nantonijevic.habits.service.LeaderboardMetric;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -54,6 +56,21 @@ class HabitControllerTest {
 
     @Mock
     private HabitSkipService habitSkipService;
+
+    @Test
+    void leaderboardForwardsParsedMetricLimitAndOwnerWithoutTierTransformation() {
+        var response = List.of(new LeaderboardEntryResponse(1, 42L, "Read", 3));
+        when(habitQueryService.getLeaderboard(OWNER_ID, LeaderboardMetric.COMPLETION_COUNT, 5))
+            .thenReturn(response);
+        HabitController controller = new HabitController(
+            habitCommandService, habitQueryService, Clock.systemUTC(),
+            habitResponseTransformer, habitSkipService
+        );
+
+        assertThat(controller.getLeaderboard("completionCount", "5", CLIENT_CONTEXT)).isSameAs(response);
+        verify(habitQueryService).getLeaderboard(OWNER_ID, LeaderboardMetric.COMPLETION_COUNT, 5);
+        verifyNoInteractions(habitResponseTransformer);
+    }
 
     @Test
     void streaksAtRiskForwardsOwnerWithoutTierTransformation() {

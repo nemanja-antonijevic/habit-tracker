@@ -429,6 +429,23 @@ public class Habit {
         return 0;
     }
 
+    public int liveCurrentStreak(
+        LocalDate today,
+        ZoneId zone,
+        Set<LocalDate> skippedDates
+    ) {
+        Objects.requireNonNull(today, "today must not be null");
+        Objects.requireNonNull(zone, "zone must not be null");
+        Objects.requireNonNull(skippedDates, "skippedDates must not be null");
+
+        if (lastCompletedAt == null) {
+            return 0;
+        }
+
+        LocalDate lastCompletedDate = LocalDate.ofInstant(lastCompletedAt, zone);
+        return isStreakAliveGiven(lastCompletedDate, today, skippedDates) ? currentStreak : 0;
+    }
+
     public boolean isStreakAtRisk(
         LocalDate today,
         ZoneId zone,

@@ -11,6 +11,7 @@ import com.nantonijevic.habits.dto.CalendarDayResponse;
 import com.nantonijevic.habits.dto.HabitCompletionRateResponse;
 import com.nantonijevic.habits.dto.HabitDashboardResponse;
 import com.nantonijevic.habits.dto.HabitStatsView;
+import com.nantonijevic.habits.dto.LeaderboardEntryResponse;
 import com.nantonijevic.habits.dto.MonthlyBreakdownResponse;
 import com.nantonijevic.habits.dto.StreakAtRiskResponse;
 import com.nantonijevic.habits.dto.StreakSeriesResponse;
@@ -21,6 +22,7 @@ import com.nantonijevic.habits.repository.HabitCompletionStatRepository;
 import com.nantonijevic.habits.repository.HabitMapper;
 import com.nantonijevic.habits.repository.HabitSearchRepository;
 import com.nantonijevic.habits.repository.HabitSkipRepository;
+import com.nantonijevic.habits.service.LeaderboardRanking.HabitValue;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
@@ -180,6 +182,55 @@ public class HabitQueryService {
             pageable,
             filtered.size()
         );
+    }
+
+    @Transactional(readOnly = true)
+    public List<LeaderboardEntryResponse> getLeaderboard(
+        Long ownerId,
+        LeaderboardMetric metric,
+        int limit
+    ) {
+        List<Habit> activeHabits = habitMapper.findActive(ownerId);
+        LocalDate today = LocalDate.now(clock);
+        Map<Long, Set<LocalDate>> skippedDatesByHabit = metric == LeaderboardMetric.CURRENT_STREAK
+            ? leaderboardSkips(activeHabits, today)
+            : Map.of();
+        List<HabitValue> habitValues = activeHabits.stream()
+            .map(habit -> {
+                int value = switch (metric) {
+                    case CURRENT_STREAK -> habit.liveCurrentStreak(
+                        today, clock.getZone(), skippedDatesByHabit.getOrDefault(habit.getId(), Set.of())
+                    );
+                    case LONGEST_STREAK -> habit.getLongestStreak();
+                    case COMPLETION_COUNT -> habit.getCompletionCount();
+                };
+                return new HabitValue(habit.getId(), habit.getName(), value);
+            })
+            .toList();
+
+        return LeaderboardRanking.rank(habitValues, limit);
+    }
+
+    private Map<Long, Set<LocalDate>> leaderboardSkips(List<Habit> activeHabits, LocalDate today) {
+        List<Habit> completedHabits = activeHabits.stream()
+            .filter(habit -> habit.getLastCompletedAt() != null)
+            .toList();
+        if (completedHabits.isEmpty()) {
+            return Map.of();
+        }
+
+        LocalDate earliestLastCompletedDate = completedHabits.stream()
+            .map(habit -> LocalDate.ofInstant(habit.getLastCompletedAt(), clock.getZone()))
+            .min(LocalDate::compareTo)
+            .orElseThrow();
+        List<Long> habitIds = completedHabits.stream().map(Habit::getId).toList();
+        return skipRepository
+            .findByHabitIdInAndSkippedOnBetween(habitIds, earliestLastCompletedDate, today)
+            .stream()
+            .collect(Collectors.groupingBy(
+                HabitSkip::habitId,
+                Collectors.mapping(HabitSkip::skippedOn, Collectors.toUnmodifiableSet())
+            ));
     }
 
     @Transactional(readOnly = true)
