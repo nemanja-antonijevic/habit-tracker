@@ -227,3 +227,9 @@ curl -s "http://localhost:8080/habits/1/calendar?month=2026-11" -H "$KEY"
 
 # 24. Streaks at risk (no parameters)
 curl -s http://localhost:8080/habits/streaks-at-risk -H "$KEY"
+
+
+# 25. Leaderboard (metric is required: currentStreak | longestStreak | completionCount; limit 1..50, default 10)
+curl -s "http://localhost:8080/habits/leaderboard?metric=currentStreak" -H "$KEY"
+curl -s "http://localhost:8080/habits/leaderboard?metric=longestStreak&limit=3" -H "$KEY"
+curl -s "http://localhost:8080/habits/leaderboard?metric=completionCount&limit=50" -H "$KEY"

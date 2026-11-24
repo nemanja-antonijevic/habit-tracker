@@ -65,6 +65,7 @@ Filtering applies to all endpoints that return `HabitResponse`, including pagina
 | 22 | `GET` | `/habits/{id}/streak-history` | Streak series intersecting a date window | Write (direct read) |
 | 23 | `GET` | `/habits/{id}/calendar` | Daily statuses for one calendar month | Write (direct read) |
 | 24 | `GET` | `/habits/streaks-at-risk` | Live streaks that need a completion today | Write (direct read) |
+| 25 | `GET` | `/habits/leaderboard` | Ranked list of the caller's habits by one metric | Write (direct read) |
 
 ## Data model
 
@@ -140,6 +141,18 @@ unpaginated array, with identical fields for all client tiers.
 | `id` | `long` | Habit ID |
 | `name` | `string` | Habit name |
 | `currentStreak` | `int` | Positive streak from the synchronous habit row, checked for liveness with skips |
+
+### LeaderboardEntryResponse
+
+One ranked habit. Returned by endpoint 25 as an unpaginated array, with identical fields for all
+client tiers.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `rank` | `int` | Competition rank (1, 1, 3): equal values share a rank and the next rank is skipped |
+| `id` | `long` | Habit ID |
+| `name` | `string` | Habit name |
+| `value` | `int` | The value of the metric the caller asked for, always greater than zero |
 
 ### CalendarDayResponse
 
@@ -1002,3 +1015,62 @@ Behavior:
 - **Current schedule, not historical.** Schedule changes can alter streak liveness, as with
   `streak-history` and `calendar`.
 - **Point-in-time answer.** A later completion removes the habit from the ranking on the next request.
+
+## 25. Leaderboard
+
+```
+GET /habits/leaderboard?metric=<metric>&limit=<n>
+```
+
+| Parameter | Required | Meaning |
+|-----------|----------|---------|
+| `metric` | yes | Exactly `currentStreak`, `longestStreak` or `completionCount` (case-sensitive, no surrounding spaces) |
+| `limit` | no | Integer in `1..50` written as plain digits (no sign), default `10` |
+
+**Response:** `200 OK`, an unpaginated array of [LeaderboardEntryResponse](#leaderboardentryresponse),
+ordered by `value` descending, then `name` ascending (Java string order), then `id` ascending:
+
+```json
+[
+  { "rank": 1, "id": 7, "name": "Read", "value": 12 },
+  { "rank": 2, "id": 2, "name": "Run", "value": 5 },
+  { "rank": 2, "id": 9, "name": "Walk", "value": 5 }
+]
+```
+
+| Status | Condition |
+|--------|-----------|
+| `200` | Ranking returned; an empty result is `[]` |
+| `400` | `metric` missing, unknown or differently cased; `limit` not an integer or outside `1..50` |
+| `401` | Missing, unknown, or revoked `X-Api-Key` |
+
+Behavior:
+- **Metrics.** `longestStreak` and `completionCount` are the stored columns of the habit row.
+  `currentStreak` is the *live* streak: the stored value if the streak is still alive today
+  (`Habit.liveCurrentStreak`, which uses `isStreakAliveGiven` with recorded skips), otherwise `0`.
+  The raw stored `currentStreak` is not used because it is not reset when a streak breaks.
+- **Who is listed.** Only the caller's active habits, and only those whose value is greater than zero.
+- **Rank.** Standard competition ranking over the whole ordered list, computed before `limit` is
+  applied. `limit` cuts the list afterwards, so a tie that straddles the cut keeps its true rank and
+  the tied habits beyond the cut are not shown.
+- **One batch skip read, only for `currentStreak`.** Skips of the habits that have a last completion
+  are read in one inclusive `BETWEEN` from the earliest last completion date to today, then grouped
+  by habit ID. The other two metrics read no skips, and no per-habit queries are made.
+- **Business clock.** Today and last-completion dates use the injected application `Clock` and its
+  business time zone.
+- **Tiers.** Every tier sees exactly `rank`, `id`, `name` and `value`; no `HabitResponseTransformer`
+  is applied.
+- **Literal route.** `/habits/leaderboard` is selected instead of `/{id}`.
+- **Read-only.** Not cached, no state changes, and no `DashboardChangedEvent` is published.
+
+### Known limitations
+
+- **Three streak sources now coexist.** `HabitResponse.currentStreak` ignores skips; stats and the
+  dashboard read the eventually consistent Kafka projection; this endpoint and endpoint 24 read the
+  synchronous row and honor skips.
+- **`longestStreak` is the row column here**, while `GET /habits/{id}/stats` reports
+  `MAX(currentStreak)` of the projection. The two can differ while the projection lags.
+- **Current schedule, not historical.** Schedule changes can alter streak liveness, as with
+  `streak-history`, `calendar` and endpoint 24.
+- **No completion rate.** It needs a date window and per-habit queries and is not a metric here.
+- **Point-in-time answer.** A completion made a moment later changes the next response.

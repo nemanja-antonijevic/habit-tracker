@@ -58,6 +58,9 @@ Docker-dependent tests (Redis and MySQL via Testcontainers) are named `*IT` and 
 - `GET /habits/streaks-at-risk` ranks positive live streaks that need a completion today,
   using the synchronous habit row and one batch skip read.
 
+- `GET /habits/leaderboard?metric=currentStreak|longestStreak|completionCount&limit=1..50` ranks the
+  caller's active habits by one metric (competition ranks, zero values excluded).
+
 ## Design decisions
 
 - Architectural decisions: [docs/adr/](docs/adr/README.md)
