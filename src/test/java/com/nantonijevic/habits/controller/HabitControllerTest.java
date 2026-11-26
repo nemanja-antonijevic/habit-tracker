@@ -6,11 +6,13 @@ import com.nantonijevic.habits.client.HabitResponseTransformer;
 import com.nantonijevic.habits.domain.Habit;
 import com.nantonijevic.habits.domain.HabitCalendarStatus;
 import com.nantonijevic.habits.domain.HabitSkip;
+import com.nantonijevic.habits.domain.IsoWeek;
 import com.nantonijevic.habits.dto.CalendarDayResponse;
 import com.nantonijevic.habits.dto.LeaderboardEntryResponse;
 import com.nantonijevic.habits.dto.MonthlyBreakdownResponse;
 import com.nantonijevic.habits.dto.StreakAtRiskResponse;
 import com.nantonijevic.habits.dto.StreakSeriesResponse;
+import com.nantonijevic.habits.dto.WeekOverviewResponse;
 import com.nantonijevic.habits.dto.WeekdayBreakdownResponse;
 import com.nantonijevic.habits.service.HabitCommandService;
 import com.nantonijevic.habits.service.HabitQueryService;
@@ -56,6 +58,34 @@ class HabitControllerTest {
 
     @Mock
     private HabitSkipService habitSkipService;
+
+    @Test
+    void weekOverviewForwardsParsedWeekOwnerAndUntransformedResponse() {
+        IsoWeek week = new IsoWeek(LocalDate.of(2026, 11, 30));
+        var response = List.of(new WeekOverviewResponse(42L, "Read", Map.of(
+            week.monday(), new CalendarDayResponse(HabitCalendarStatus.PENDING)
+        )));
+        when(habitQueryService.getWeekOverview(OWNER_ID, week)).thenReturn(response);
+        HabitController controller = new HabitController(
+            habitCommandService, habitQueryService, Clock.systemUTC(),
+            habitResponseTransformer, habitSkipService
+        );
+        assertThat(controller.getWeekOverview("2026-W49", CLIENT_CONTEXT)).isSameAs(response);
+        verify(habitQueryService).getWeekOverview(OWNER_ID, week);
+        verifyNoInteractions(habitResponseTransformer);
+    }
+
+    @Test
+    void weekOverviewLeavesDefaultWeekSelectionToTheBusinessClockService() {
+        when(habitQueryService.getWeekOverview(OWNER_ID, null)).thenReturn(List.of());
+        HabitController controller = new HabitController(
+            habitCommandService, habitQueryService, Clock.systemUTC(),
+            habitResponseTransformer, habitSkipService
+        );
+        assertThat(controller.getWeekOverview(null, CLIENT_CONTEXT)).isEqualTo(List.of());
+        verify(habitQueryService).getWeekOverview(OWNER_ID, null);
+        verifyNoInteractions(habitResponseTransformer);
+    }
 
     @Test
     void leaderboardForwardsParsedMetricLimitAndOwnerWithoutTierTransformation() {

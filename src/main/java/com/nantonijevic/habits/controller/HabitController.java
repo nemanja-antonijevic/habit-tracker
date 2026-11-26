@@ -4,6 +4,7 @@ import com.nantonijevic.habits.client.ClientContext;
 import com.nantonijevic.habits.client.HabitResponseTransformer;
 import com.nantonijevic.habits.client.ResolvedClientTier;
 import com.nantonijevic.habits.domain.Habit;
+import com.nantonijevic.habits.domain.IsoWeek;
 import com.nantonijevic.habits.dto.BulkCompleteRequest;
 import com.nantonijevic.habits.dto.BulkCompleteResponse;
 import com.nantonijevic.habits.dto.CalendarDayResponse;
@@ -21,6 +22,7 @@ import com.nantonijevic.habits.dto.MonthlyBreakdownResponse;
 import com.nantonijevic.habits.dto.StreakAtRiskResponse;
 import com.nantonijevic.habits.dto.StreakSeriesResponse;
 import com.nantonijevic.habits.dto.UpdateHabitRequest;
+import com.nantonijevic.habits.dto.WeekOverviewResponse;
 import com.nantonijevic.habits.dto.WeekdayBreakdownResponse;
 import com.nantonijevic.habits.service.HabitCommandService;
 import com.nantonijevic.habits.service.HabitQueryService;
@@ -438,6 +440,22 @@ public class HabitController {
                 from,
                 to
             );
+    }
+
+    @GetMapping("/week-overview")
+    public List<WeekOverviewResponse> getWeekOverview(
+        @RequestParam(required = false) String week,
+        @ResolvedClientTier ClientContext context
+    ) {
+        IsoWeek parsedWeek = null;
+        if (week != null) {
+            try {
+                parsedWeek = IsoWeek.parse(week);
+            } catch (IllegalArgumentException exception) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, exception.getMessage());
+            }
+        }
+        return habitQueryService.getWeekOverview(context.clientId(), parsedWeek);
     }
 
     @GetMapping("/leaderboard")

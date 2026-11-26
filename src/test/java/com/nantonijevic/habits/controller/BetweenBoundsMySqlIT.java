@@ -385,6 +385,30 @@ class BetweenBoundsMySqlIT extends AbstractIntegrationTest {
             .containsExactly(new LeaderboardEntryResponse(1, recentStreakHabit.getId(), "Recent streak", 2));
     }
 
+    @Test
+    void weekOverviewBatchCompletionsIncludeMondayAndSundayAndExcludeNeighbouringDaysAndOtherHabits() {
+        LocalDate monday = LocalDate.of(2026, 11, 30);
+        LocalDate sunday = monday.plusDays(6);
+        completionRepository.saveAllAndFlush(List.of(
+            new HabitCompletion(habitA, monday.minusDays(1)),
+            new HabitCompletion(habitA, monday),
+            new HabitCompletion(habitA, sunday),
+            new HabitCompletion(habitA, sunday.plusDays(1)),
+            new HabitCompletion(habitB, monday),
+            new HabitCompletion(excludedHabit, sunday)
+        ));
+
+        assertThat(completionRepository.findByHabitIdInAndCompletedOnBetween(List.of(habitA, habitB), monday, sunday))
+            .extracting(HabitCompletion::getHabitId, HabitCompletion::getCompletedOn)
+            .containsExactlyInAnyOrder(tuple(habitA, monday), tuple(habitA, sunday), tuple(habitB, monday));
+    }
+
+    @Test
+    void weekOverviewBatchRepositoryHandlesAnEmptyIdList() {
+        completionRepository.saveAndFlush(new HabitCompletion(habitA, D));
+        assertThat(completionRepository.findByHabitIdInAndCompletedOnBetween(List.of(), D, D)).isEmpty();
+    }
+
     private String mysqlVersion() {
         return jdbcTemplate.queryForObject("SELECT VERSION()", String.class);
     }

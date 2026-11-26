@@ -7,6 +7,7 @@ import com.nantonijevic.habits.domain.HabitCompletion;
 import com.nantonijevic.habits.domain.HabitCompletionStat;
 import com.nantonijevic.habits.domain.HabitNotFoundException;
 import com.nantonijevic.habits.domain.HabitSkip;
+import com.nantonijevic.habits.domain.IsoWeek;
 import com.nantonijevic.habits.dto.CalendarDayResponse;
 import com.nantonijevic.habits.dto.HabitCompletionRateResponse;
 import com.nantonijevic.habits.dto.HabitDashboardResponse;
@@ -15,6 +16,7 @@ import com.nantonijevic.habits.dto.LeaderboardEntryResponse;
 import com.nantonijevic.habits.dto.MonthlyBreakdownResponse;
 import com.nantonijevic.habits.dto.StreakAtRiskResponse;
 import com.nantonijevic.habits.dto.StreakSeriesResponse;
+import com.nantonijevic.habits.dto.WeekOverviewResponse;
 import com.nantonijevic.habits.dto.WeekdayBreakdownResponse;
 import com.nantonijevic.habits.exception.InvalidDateRangeException;
 import com.nantonijevic.habits.repository.HabitCompletionRepository;
@@ -383,6 +385,69 @@ public class HabitQueryService {
         return Collections.unmodifiableMap(
             breakdown
         );
+    }
+
+    @Transactional(readOnly = true)
+    public List<WeekOverviewResponse> getWeekOverview(Long ownerId, IsoWeek week) {
+        LocalDate today = LocalDate.now(clock);
+        IsoWeek requestedWeek = week == null ? IsoWeek.containing(today) : week;
+        LocalDate monday = requestedWeek.monday();
+        LocalDate sunday = requestedWeek.sunday();
+        List<Habit> listedHabits = habitMapper.findActive(ownerId).stream()
+            .filter(habit -> !habitCreationDate(habit).isAfter(sunday))
+            .sorted(Comparator.comparing(Habit::getName).thenComparing(Habit::getId))
+            .toList();
+        if (listedHabits.isEmpty()) {
+            return List.of();
+        }
+
+        List<Long> habitIds = listedHabits.stream().map(Habit::getId).toList();
+        boolean readHistory = !monday.isAfter(today);
+        Map<Long, Set<LocalDate>> completedDatesByHabit = readHistory
+            ? completionRepository
+                .findByHabitIdInAndCompletedOnBetween(habitIds, monday, sunday)
+                .stream()
+                .collect(Collectors.groupingBy(
+                    HabitCompletion::getHabitId,
+                    Collectors.mapping(HabitCompletion::getCompletedOn, Collectors.toUnmodifiableSet())
+                ))
+            : Map.of();
+        Map<Long, Set<LocalDate>> skippedDatesByHabit = readHistory
+            ? skipRepository
+                .findByHabitIdInAndSkippedOnBetween(habitIds, monday, sunday)
+                .stream()
+                .collect(Collectors.groupingBy(
+                    HabitSkip::habitId,
+                    Collectors.mapping(HabitSkip::skippedOn, Collectors.toUnmodifiableSet())
+                ))
+            : Map.of();
+
+        return listedHabits.stream()
+            .map(habit -> weekOverviewForHabit(
+                habit, requestedWeek, today,
+                completedDatesByHabit.getOrDefault(habit.getId(), Set.of()),
+                skippedDatesByHabit.getOrDefault(habit.getId(), Set.of())
+            ))
+            .toList();
+    }
+
+    private WeekOverviewResponse weekOverviewForHabit(
+        Habit habit,
+        IsoWeek week,
+        LocalDate today,
+        Set<LocalDate> completedDates,
+        Set<LocalDate> skippedDates
+    ) {
+        LocalDate createdDate = habitCreationDate(habit);
+        Set<DayOfWeek> scheduledDays = habit.getScheduledDays();
+        Map<LocalDate, CalendarDayResponse> days = new LinkedHashMap<>();
+        for (int dayOffset = 0; dayOffset < 7; dayOffset++) {
+            LocalDate date = week.monday().plusDays(dayOffset);
+            days.put(date, new CalendarDayResponse(HabitCalendarClassifier.classify(
+                date, createdDate, today, scheduledDays, completedDates, skippedDates
+            )));
+        }
+        return new WeekOverviewResponse(habit.getId(), habit.getName(), Collections.unmodifiableMap(days));
     }
 
     @Transactional(readOnly = true)

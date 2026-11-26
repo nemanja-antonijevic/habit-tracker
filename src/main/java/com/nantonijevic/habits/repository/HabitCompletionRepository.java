@@ -33,6 +33,12 @@ public interface HabitCompletionRepository extends JpaRepository<HabitCompletion
             @Param("to") LocalDate to,
             Pageable pageable);
 
+    List<HabitCompletion> findByHabitIdInAndCompletedOnBetween(
+        List<Long> habitIds,
+        LocalDate from,
+        LocalDate to
+    );
+
     List<HabitCompletion>
     findByHabitIdAndCompletedOnBetweenOrderByCompletedOnAsc(
         Long habitId,
