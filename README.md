@@ -61,6 +61,9 @@ Docker-dependent tests (Redis and MySQL via Testcontainers) are named `*IT` and 
 - `GET /habits/leaderboard?metric=currentStreak|longestStreak|completionCount&limit=1..50` ranks the
   caller's active habits by one metric (competition ranks, zero values excluded).
 
+- `GET /habits/week-overview?week=YYYY-Www` returns seven daily statuses for every active habit
+  in one ISO week; omitted `week` uses the current business-zone week.
+
 ## Design decisions
 
 - Architectural decisions: [docs/adr/](docs/adr/README.md)

@@ -233,3 +233,8 @@ curl -s http://localhost:8080/habits/streaks-at-risk -H "$KEY"
 curl -s "http://localhost:8080/habits/leaderboard?metric=currentStreak" -H "$KEY"
 curl -s "http://localhost:8080/habits/leaderboard?metric=longestStreak&limit=3" -H "$KEY"
 curl -s "http://localhost:8080/habits/leaderboard?metric=completionCount&limit=50" -H "$KEY"
+
+
+# 26. Week overview (week is optional; ISO week-based year)
+curl -s http://localhost:8080/habits/week-overview -H "$KEY"
+curl -s "http://localhost:8080/habits/week-overview?week=2026-W49" -H "$KEY"

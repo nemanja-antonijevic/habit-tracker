@@ -66,6 +66,7 @@ Filtering applies to all endpoints that return `HabitResponse`, including pagina
 | 23 | `GET` | `/habits/{id}/calendar` | Daily statuses for one calendar month | Write (direct read) |
 | 24 | `GET` | `/habits/streaks-at-risk` | Live streaks that need a completion today | Write (direct read) |
 | 25 | `GET` | `/habits/leaderboard` | Ranked list of the caller's habits by one metric | Write (direct read) |
+| 26 | `GET` | `/habits/week-overview` | Daily statuses for all active habits in one ISO week | Write (direct read) |
 
 ## Data model
 
@@ -113,6 +114,16 @@ Completion rate over a date window. Returned by endpoint 16.
 | `scheduled` | `long` | Number of scheduled occurrences in the effective window |
 | `completed` | `long` | Of those, how many were actually completed |
 | `rate` | `number` (0..1, scale 4) \| `null` | `completed / scheduled`, rounded `HALF_UP` to 4 decimals; `null` when `scheduled` is `0` (rate is undefined, not `0`) |
+
+### WeekOverviewResponse
+
+One active habit's seven-day view. Returned by endpoint 26, ordered by habit name and ID.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | `long` | Habit ID |
+| `name` | `string` | Habit name |
+| `days` | `object` | Seven ISO date keys, Monday through Sunday, each holding [CalendarDayResponse](#calendardayresponse) |
 
 ### WeekdayBreakdownResponse
 
@@ -1073,4 +1084,78 @@ Behavior:
 - **Current schedule, not historical.** Schedule changes can alter streak liveness, as with
   `streak-history`, `calendar` and endpoint 24.
 - **No completion rate.** It needs a date window and per-habit queries and is not a metric here.
+- **Point-in-time answer.** A completion made a moment later changes the next response.
+
+
+## 26. Week overview
+
+```
+GET /habits/week-overview?week=YYYY-Www
+```
+
+`week` is optional. When absent, the current ISO week in the application's business time zone is
+used. When supplied, it must be exactly four ASCII year digits, `-W`, and two week digits valid
+for that ISO week-based year. It is not locale-dependent or based on the calendar year:
+`2026-W01` is 2025-12-29..2026-01-04; `2026-W53` is 2026-12-28..2027-01-03;
+`2025-W53` is invalid because 2025 has only 52 ISO weeks.
+
+**Response:** `200 OK`, an array of [WeekOverviewResponse](#weekoverviewresponse). Rows are ordered
+by `name` ascending (Java string order), then `id` ascending. All client tiers receive exactly
+`id`, `name` and `days`. Every row has exactly seven days in ascending date order.
+
+Example for a weekday habit in `2026-W49`, with today at 2026-12-02:
+
+```json
+[
+  {
+    "id": 7,
+    "name": "Read",
+    "days": {
+      "2026-11-30": { "status": "SKIPPED" },
+      "2026-12-01": { "status": "SKIPPED" },
+      "2026-12-02": { "status": "COMPLETED" },
+      "2026-12-03": { "status": "PENDING" },
+      "2026-12-04": { "status": "PENDING" },
+      "2026-12-05": { "status": "NOT_SCHEDULED" },
+      "2026-12-06": { "status": "NOT_SCHEDULED" }
+    }
+  }
+]
+```
+
+| Status | Condition |
+|--------|-----------|
+| `200` | Week view returned; no eligible habits returns `[]` |
+| `400` | Supplied `week` is malformed or does not exist in that ISO year |
+| `401` | Missing, unknown, or revoked `X-Api-Key` |
+
+Malformed examples include `2026-W1`, `2026-W00`, `2026-W54`, `2026-48`, `2026-w48`,
+`2026-W48-1`, `+10000-W01`, surrounding whitespace and an empty value. An empty value is not
+treated as the default week.
+
+Behavior:
+- **Active and owned habits only.** Only the caller's active habits created on or before Sunday
+  are listed. A habit created during the week is included, with `BEFORE_CREATION` on earlier days.
+  A habit created after Sunday is absent. A habit created on Sunday is included.
+- **Same classification as calendar.** Every day uses `HabitCalendarClassifier.classify` and
+  [calendar's status precedence](#23-habit-calendar); no second status rule is introduced.
+- **Authoritative batch reads.** At most three habit-data queries are made: one active-habit
+  query, one completion batch and one skip batch, independent of habit count. Both history
+  reads include Monday and Sunday. Neither runs if no habit is listed or the entire week is
+  after today. The Kafka projection is not used. Authentication performs its separate identity lookup.
+- **Month and year boundaries are transparent.** One week can contain two skips of the same
+  habit when they belong to different calendar months; both are retained.
+- **Business clock.** Today, creation dates and the default ISO week use the injected application
+  `Clock` and its time zone. Monday 00:30 in Europe/Belgrade belongs to the new ISO week even while
+  UTC is still on Sunday. A scheduled undone today is `PENDING`, while an earlier day is `MISSED`.
+- **Literal route and tiers.** `/habits/week-overview` is selected instead of `/{id}`. No
+  `HabitResponseTransformer` is applied.
+- **Read-only.** Not cached, no state changes, and no `DashboardChangedEvent` is published.
+
+### Known limitations
+
+- **Current schedule, not historical.** Past days use today's `scheduledDays`, as in calendar,
+  streak history and leaderboard.
+- **No archive date.** An archived habit is absent even from weeks in which it was active;
+  the per-habit calendar remains readable for archived habits.
 - **Point-in-time answer.** A completion made a moment later changes the next response.
