@@ -7,7 +7,7 @@ Full specification of every HTTP endpoint. This is the source of truth for the A
 - **Setup and run:** see [README.md](../README.md)
 - **Quick copy-paste curl examples:** see [curls.md](../curls.md)
 
-All routes live under `/habits` (`HabitController`).
+All routes live under `/habits`. JSON endpoints use `HabitController`; CSV export uses `HabitCsvExportController`.
 
 ## Authentication
 
@@ -67,6 +67,7 @@ Filtering applies to all endpoints that return `HabitResponse`, including pagina
 | 24 | `GET` | `/habits/streaks-at-risk` | Live streaks that need a completion today | Write (direct read) |
 | 25 | `GET` | `/habits/leaderboard` | Ranked list of the caller's habits by one metric | Write (direct read) |
 | 26 | `GET` | `/habits/week-overview` | Daily statuses for all active habits in one ISO week | Write (direct read) |
+| 27 | `GET` | `/habits/export` | CSV completion history for active habits in a bounded date window | Write (direct read) |
 
 ## Data model
 
@@ -1159,3 +1160,85 @@ Behavior:
 - **No archive date.** An archived habit is absent even from weeks in which it was active;
   the per-habit calendar remains readable for archived habits.
 - **Point-in-time answer.** A completion made a moment later changes the next response.
+
+
+## 27. CSV completion export
+
+```
+GET /habits/export?from=YYYY-MM-DD&to=YYYY-MM-DD
+```
+
+Both date parameters are required, with exactly four ASCII year digits, two month digits and two
+day digits forming a real calendar date. The range is inclusive: `from <= to`, with at most
+366 days counting both ends. A same-day range is valid. A 366-day range such as
+`2024-01-01..2024-12-31` is valid; extending it through `2025-01-01` is not.
+
+**Response:** `200 OK`, UTF-8 CSV without a BOM. The headers for the example range are:
+
+```http
+Content-Type: text/csv;charset=UTF-8
+Content-Disposition: attachment; filename="habit-completions-2026-01-01_2026-03-31.csv"
+```
+
+The filename is constructed exclusively from validated dates. Every record, including the header
+and the last data row, ends in CRLF. There are exactly three columns for every client tier:
+
+| Column | Meaning |
+|--------|---------|
+| `habit_id` | Habit ID |
+| `habit_name` | Current name of the habit, protected and escaped as described below |
+| `completed_on` | Completed date in `YYYY-MM-DD` format |
+
+The first row is always `habit_id,habit_name,completed_on`. With no matching completions, the
+file consists of that header and its final CRLF; it is never an empty body. Data rows are ordered
+by `completed_on` ascending, then `habit_id` ascending. Names are not used for ordering.
+
+### Escaping and formula protection
+
+Fields containing a comma, double quote, CR or LF are enclosed in double quotes, and each inner
+double quote is doubled (RFC 4180). Non-ASCII characters such as `Š` remain UTF-8.
+
+Only `habit_name` is user-controlled. If its first character is `=`, `+`, `-`, `@`, TAB or CR,
+a single quote (`'`) is prepended **before** CSV escaping. Generated IDs and dates are never
+prefixed. An equals sign in the middle of a name is left alone, and a name already starting with
+a single quote receives no additional prefix. For example, `=SUM(1,2)` becomes the CSV cell
+`"'=SUM(1,2)"`, including the CSV quoting required by the comma.
+
+| Status | Condition |
+|--------|-----------|
+| `200` | CSV file, including a header-only file when there is no matching data |
+| `400` | A date is missing, malformed, impossible, reversed, or the inclusive range exceeds 366 days |
+| `401` | Missing, unknown, or revoked `X-Api-Key` |
+
+Errors use JSON `ErrorResponse` (`{ "error": "..." }`), including for `Accept: text/csv` callers.
+The CSV controller explicitly sets JSON on its scoped error responses. Successful responses set
+CSV on the `ResponseEntity`; the route does not declare `produces = "text/csv"`, so it remains
+selectable for JSON error requests as well. Other endpoints retain their existing error handling.
+
+Behavior:
+- **Only the caller's active habits.** Archived and other clients' habits are excluded. A completion
+  from before a habit was archived is also excluded once that habit is archived.
+- **Authoritative and inclusive.** Completions come directly from `habit_completions`, with inclusive
+  `from` and `to` bounds. No projection, skips or current-schedule classification is involved.
+- **Two habit-data queries at most.** One `findActive(ownerId)` call supplies IDs and names, then one
+  batch completion query. No completion query runs for a client without active habits, and no
+  per-row name lookup is performed. Authentication performs its separate identity lookup.
+- **Same columns for every tier.** There are no `createdAt`, `scheduledDays` or `archived` columns,
+  and no `HabitResponseTransformer` is applied.
+- **Buffered response.** All database reads and CSV generation finish before successful response
+  headers and bytes are returned. No database streaming is used; a read failure occurs before a
+  successful download is committed.
+- **Read-only.** Not cached, no changes to habit state, and no `DashboardChangedEvent` is published.
+
+### Known limitations
+
+- **Active habits only.** Past windows omit habits that are archived now.
+- **Names are not always verbatim.** Formula protection adds a quote to certain names. Because an
+  original name can already contain that leading quote, the CSV alone cannot guarantee a lossless
+  name round trip; a reader must account for this when importing it back.
+- **Excel and UTF-8 without a BOM.** Some Excel versions require explicitly importing the file as
+  UTF-8 to display names correctly. A BOM is intentionally not added.
+- **Whole response in memory, accepted for this version.** The date range is bounded, but the
+  number of active habits per client is not capped, so the window does not impose a hard memory
+  bound. No habit quota or streaming is added by this endpoint.
+- **Point-in-time.** A completion made a moment later is absent from an earlier export.

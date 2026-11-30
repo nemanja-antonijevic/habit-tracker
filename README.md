@@ -64,6 +64,9 @@ Docker-dependent tests (Redis and MySQL via Testcontainers) are named `*IT` and 
 - `GET /habits/week-overview?week=YYYY-Www` returns seven daily statuses for every active habit
   in one ISO week; omitted `week` uses the current business-zone week.
 
+- `GET /habits/export?from=YYYY-MM-DD&to=YYYY-MM-DD` downloads UTF-8 CSV completions for active
+  habits, with a maximum inclusive window of 366 days and formula-protected names.
+
 ## Design decisions
 
 - Architectural decisions: [docs/adr/](docs/adr/README.md)

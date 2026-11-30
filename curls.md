@@ -238,3 +238,8 @@ curl -s "http://localhost:8080/habits/leaderboard?metric=completionCount&limit=5
 # 26. Week overview (week is optional; ISO week-based year)
 curl -s http://localhost:8080/habits/week-overview -H "$KEY"
 curl -s "http://localhost:8080/habits/week-overview?week=2026-W49" -H "$KEY"
+
+
+# 27. CSV completion export (required inclusive window, maximum 366 days)
+curl -s "http://localhost:8080/habits/export?from=2026-01-01&to=2026-03-31" -H "$KEY" -H "Accept: text/csv" -o habit-completions.csv
+curl -i "http://localhost:8080/habits/export?from=2026-01-01&to=2026-03-31" -H "$KEY" -H "Accept: text/csv"
