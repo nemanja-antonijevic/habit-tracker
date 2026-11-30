@@ -409,6 +409,23 @@ class BetweenBoundsMySqlIT extends AbstractIntegrationTest {
         assertThat(completionRepository.findByHabitIdInAndCompletedOnBetween(List.of(), D, D)).isEmpty();
     }
 
+    @Test
+    void csvExportCompletionWindowIncludesBothBoundsAcrossSeveralMonths() {
+        LocalDate from = LocalDate.of(2026, 1, 1);
+        LocalDate to = LocalDate.of(2026, 3, 31);
+        completionRepository.saveAllAndFlush(List.of(
+            new HabitCompletion(habitA, from.minusDays(1)),
+            new HabitCompletion(habitA, from),
+            new HabitCompletion(habitA, to),
+            new HabitCompletion(habitA, to.plusDays(1)),
+            new HabitCompletion(habitB, from.plusDays(30)),
+            new HabitCompletion(excludedHabit, to)
+        ));
+        assertThat(completionRepository.findByHabitIdInAndCompletedOnBetween(List.of(habitA, habitB), from, to))
+            .extracting(HabitCompletion::getHabitId, HabitCompletion::getCompletedOn)
+            .containsExactlyInAnyOrder(tuple(habitA, from), tuple(habitA, to), tuple(habitB, from.plusDays(30)));
+    }
+
     private String mysqlVersion() {
         return jdbcTemplate.queryForObject("SELECT VERSION()", String.class);
     }

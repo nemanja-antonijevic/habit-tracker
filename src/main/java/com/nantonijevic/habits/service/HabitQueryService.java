@@ -1,6 +1,7 @@
 package com.nantonijevic.habits.service;
 
 import com.nantonijevic.habits.config.RedisCacheConfig;
+import com.nantonijevic.habits.domain.CompletionExportWindow;
 import com.nantonijevic.habits.domain.Habit;
 import com.nantonijevic.habits.domain.HabitCalendarClassifier;
 import com.nantonijevic.habits.domain.HabitCompletion;
@@ -24,6 +25,7 @@ import com.nantonijevic.habits.repository.HabitCompletionStatRepository;
 import com.nantonijevic.habits.repository.HabitMapper;
 import com.nantonijevic.habits.repository.HabitSearchRepository;
 import com.nantonijevic.habits.repository.HabitSkipRepository;
+import com.nantonijevic.habits.service.CompletionCsvWriter.CompletionRow;
 import com.nantonijevic.habits.service.LeaderboardRanking.HabitValue;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Page;
@@ -385,6 +387,28 @@ public class HabitQueryService {
         return Collections.unmodifiableMap(
             breakdown
         );
+    }
+
+    @Transactional(readOnly = true)
+    public byte[] exportCompletions(Long ownerId, CompletionExportWindow window) {
+        List<Habit> activeHabits = habitMapper.findActive(ownerId);
+        if (activeHabits.isEmpty()) {
+            return CompletionCsvWriter.write(List.of());
+        }
+
+        Map<Long, String> namesByHabitId = activeHabits.stream()
+            .collect(Collectors.toMap(Habit::getId, Habit::getName));
+        List<Long> habitIds = activeHabits.stream().map(Habit::getId).toList();
+        List<CompletionRow> rows = completionRepository
+            .findByHabitIdInAndCompletedOnBetween(habitIds, window.from(), window.to())
+            .stream()
+            .sorted(Comparator.comparing(HabitCompletion::getCompletedOn)
+                .thenComparing(HabitCompletion::getHabitId))
+            .map(completion -> new CompletionRow(
+                completion.getHabitId(), namesByHabitId.get(completion.getHabitId()), completion.getCompletedOn()
+            ))
+            .toList();
+        return CompletionCsvWriter.write(rows);
     }
 
     @Transactional(readOnly = true)
