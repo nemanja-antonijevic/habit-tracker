@@ -66,6 +66,14 @@
         AND id = #{id}
     </delete>
 
+    <select id="lockOwner" resultType="long">
+        SELECT id FROM api_clients WHERE id = #{ownerId} FOR UPDATE
+    </select>
+
+    <select id="countActive" resultType="long">
+        SELECT COUNT(*) FROM habits WHERE owner_id = #{ownerId} AND archived = FALSE
+    </select>
+
     <select id="findActive"
             resultMap="habitResultMap">
         SELECT id,

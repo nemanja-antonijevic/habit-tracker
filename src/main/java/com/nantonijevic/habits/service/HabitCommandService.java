@@ -1,7 +1,9 @@
 package com.nantonijevic.habits.service;
 
+import com.nantonijevic.habits.config.HabitLimitProperties;
 import com.nantonijevic.habits.domain.Habit;
 import com.nantonijevic.habits.domain.HabitCompletion;
+import com.nantonijevic.habits.domain.HabitLimitReachedException;
 import com.nantonijevic.habits.domain.HabitNotFoundException;
 import com.nantonijevic.habits.domain.HabitSkip;
 import com.nantonijevic.habits.domain.HabitVersionConflictException;
@@ -44,6 +46,7 @@ public class HabitCommandService {
     private final TransactionTemplate transactionTemplate;
     private final Clock clock;
     private final HabitCompletionMetrics completionMetrics;
+    private final HabitLimitProperties habitLimitProperties;
 
     public HabitCommandService(HabitWriteRepository habitWriteRepository,
                                HabitMapper habitMapper,
@@ -52,7 +55,8 @@ public class HabitCommandService {
                                ApplicationEventPublisher applicationEventPublisher,
                                TransactionTemplate transactionTemplate,
                                Clock clock,
-                               HabitCompletionMetrics completionMetrics) {
+                               HabitCompletionMetrics completionMetrics,
+                               HabitLimitProperties habitLimitProperties) {
         this.habitWriteRepository = habitWriteRepository;
         this.habitMapper = habitMapper;
         this.completionRepository = completionRepository;
@@ -61,6 +65,7 @@ public class HabitCommandService {
         this.transactionTemplate = transactionTemplate;
         this.clock = clock;
         this.completionMetrics = completionMetrics;
+        this.habitLimitProperties = habitLimitProperties;
     }
 
     public Habit complete(
@@ -356,6 +361,9 @@ public class HabitCommandService {
 
     @Transactional
     public Habit create(Long ownerId, String name, Set<DayOfWeek> scheduledDays) {
+        habitMapper.lockOwner(ownerId);
+        requireActiveHabitSlot(ownerId);
+
         Habit habit = new Habit(ownerId, name, clock.instant());
 
         EnumSet<DayOfWeek> effectiveScheduledDays = scheduledDays == null
@@ -464,9 +472,13 @@ public class HabitCommandService {
 
     @Transactional
     public Habit unarchive(Long ownerId, Long habitId) {
+        habitMapper.lockOwner(ownerId);
         Habit habit = Optional.ofNullable(habitMapper.findById(ownerId, habitId))
             .orElseThrow(() -> new HabitNotFoundException(habitId));
 
+        if (habit.isArchived()) {
+            requireActiveHabitSlot(ownerId);
+        }
         habit.unarchive();
 
         logger.info("Habit unarchived, habitId: {}", habitId);
@@ -493,6 +505,14 @@ public class HabitCommandService {
         );
 
         logger.info("Habit deleted, habitId: {}", habitId);
+    }
+
+    private void requireActiveHabitSlot(Long ownerId) {
+        int limit = habitLimitProperties.maxActivePerClient();
+        if (habitMapper.countActive(ownerId) >= limit) {
+            logger.info("Active habit limit reached; clientId: {}, limit: {}", ownerId, limit);
+            throw new HabitLimitReachedException(limit);
+        }
     }
 
     private enum BulkCompleteOutcome {

@@ -45,3 +45,6 @@ management:
 
 mybatis:
   mapper-locations: classpath*:mappers/*.xml
+
+habits:
+  max-active-per-client: 100

@@ -28,6 +28,10 @@ public interface HabitMapper {
         @Param("ownerId") Long ownerId
     );
 
+    Long lockOwner(@Param("ownerId") Long ownerId);
+
+    long countActive(@Param("ownerId") Long ownerId);
+
     int insert(Habit habit);
 
     int update(Habit habit);

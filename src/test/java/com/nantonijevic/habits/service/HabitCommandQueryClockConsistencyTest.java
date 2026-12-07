@@ -1,5 +1,6 @@
 package com.nantonijevic.habits.service;
 
+import com.nantonijevic.habits.config.HabitLimitProperties;
 import com.nantonijevic.habits.domain.Habit;
 import com.nantonijevic.habits.repository.HabitCompletionRepository;
 import com.nantonijevic.habits.repository.HabitCompletionStatRepository;
@@ -12,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.TransactionStatus;
@@ -69,6 +71,9 @@ class HabitCommandQueryClockConsistencyTest {
 
     @Mock
     private HabitSkipRepository skipRepository;
+
+    @Spy
+    private HabitLimitProperties habitLimitProperties = new HabitLimitProperties(100);
 
     @InjectMocks
     private HabitCommandService habitCommandService;

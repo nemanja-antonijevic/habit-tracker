@@ -1,6 +1,7 @@
 package com.nantonijevic.habits.exception;
 
 import com.nantonijevic.habits.client.InvalidApiKeyException;
+import com.nantonijevic.habits.domain.HabitLimitReachedException;
 import com.nantonijevic.habits.domain.HabitNotFoundException;
 import com.nantonijevic.habits.domain.HabitSkipInUseException;
 import com.nantonijevic.habits.domain.HabitSkipNotFoundException;
@@ -19,6 +20,12 @@ import java.util.stream.Collectors;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    @ExceptionHandler(HabitLimitReachedException.class)
+    @ResponseStatus(HttpStatus.UNPROCESSABLE_ENTITY)
+    public ErrorResponse handle(HabitLimitReachedException exception) {
+        return new ErrorResponse(exception.getMessage());
+    }
 
     @ExceptionHandler(HabitNotFoundException.class)
     @ResponseStatus(HttpStatus.NOT_FOUND)
