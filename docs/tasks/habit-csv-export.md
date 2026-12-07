@@ -119,4 +119,9 @@ behavior list, known limitations), a curl with `-o` and one with `-i` to show th
   memory. Accepted for this version: `findActive` already loads every active habit of a client in
   `week-overview`, `leaderboard`, `streaks-at-risk` and `due-today`. The fix is a separate task (cap
   on habits per client), not streaming (decision 9).
+  **Narrowed on 2026-12-07 by the active-habit quota:** clients within
+  `habits.max-active-per-client` have at most `366 × configured limit` export rows (36,600 at
+  the default 100). Legacy clients already above the cap retain their habits and remain an
+  exception, so whole-response memory is narrowed, not fully resolved. The original acceptance
+  and no-streaming decision above remain history; this task adds no streaming.
 - **Point-in-time.** A completion a second later is missing from a file produced a second earlier.

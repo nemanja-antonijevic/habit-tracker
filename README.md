@@ -67,6 +67,10 @@ Docker-dependent tests (Redis and MySQL via Testcontainers) are named `*IT` and 
 - `GET /habits/export?from=YYYY-MM-DD&to=YYYY-MM-DD` downloads UTF-8 CSV completions for active
   habits, with a maximum inclusive window of 366 days and formula-protected names.
 
+Active habits are capped globally by `habits.max-active-per-client` (default 100, minimum 1).
+Create and archived restore return 422 at the cap; legacy clients keep their data and reads.
+Bulk complete remains capped separately at 100 IDs.
+
 ## Design decisions
 
 - Architectural decisions: [docs/adr/](docs/adr/README.md)

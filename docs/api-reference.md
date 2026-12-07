@@ -213,8 +213,38 @@ Body of every error.
 | `401 Unauthorized` | `X-Api-Key` missing, unknown, or belonging to a revoked client (`InvalidApiKeyException`). Raised by the interceptor before validation, so it takes precedence over `400` |
 | `404 Not Found` | Habit does not exist, or is owned by another client (`HabitNotFoundException`) — the two cases are deliberately indistinguishable. On the skip read and remove endpoints also when the habit has no skip in the current calendar month (`HabitSkipNotFoundException`) |
 | `409 Conflict` | Version mismatch on update; on `complete`, only when the single automatic retry loses the optimistic-lock race again (`HabitVersionConflictException`); on `skip`, a skip already exists for that habit in the current calendar month (`HabitSkipAlreadyUsedException`); on skip removal, the streak would change (`HabitSkipInUseException`) |
+| `422 Unprocessable Entity` | The configured active-habit limit would be exceeded by create or by restoring an archived habit (`HabitLimitReachedException`) |
 
 `GlobalExceptionHandler` (`@RestControllerAdvice`) centralizes the exception-to-status mapping.
+
+### Active habits per client
+
+`habits.max-active-per-client` is a global startup property, default **100**, validated to be at
+least 1. Zero and negative values fail application startup. It applies equally to every client tier.
+Only active (`archived = FALSE`) habits count. Archiving or deleting one frees a slot.
+
+Create and restoring an archived habit lock the owner's `api_clients` row before counting and
+writing in the same transaction. Restore locks before reading the habit as well, to avoid a stale
+repeatable-read snapshot. Same-owner additions are serialized; distinct owners use distinct row locks.
+At or above the configured limit, the request returns `422` with the actual configured limit:
+
+```json
+{ "error": "Active habit limit reached (100). Archive or delete a habit first." }
+```
+
+Rejected requests save no habit, publish no `DashboardChangedEvent`, and log one info line with
+client ID and limit, without the habit name. Restoring an already active habit remains idempotent:
+`200`, no count query, and the same save and event as before, even at or above the limit.
+
+Legacy clients above the limit retain all their data and normal reads, completions, updates,
+archiving and deletion. They cannot add an active habit until their count is below the limit.
+No trimming or migration is performed. `bulk-complete` keeps its independent **100-ID** request
+limit; raising the active-habit property above 100 does not enlarge a bulk request.
+
+Known limitations: the quota is global and changes require restart; archived rows remain
+unbounded; already-over-limit clients are an exception to active-result-size bounds. With the
+existing owner-only index, count/filter work can still grow with archived history; no new index
+is introduced. Owner-row locking also serializes additions for clients below the quota.
 
 ---
 
@@ -253,6 +283,11 @@ With an explicit schedule (Mon/Wed/Fri):
 |--------|-----------|
 | `201` | Created |
 | `400` | `name` empty or longer than 255 / `scheduledDays` is an empty array / malformed body |
+| `422` | Active-habit count is at or above the configured limit |
+
+**Active-habit quota:** `201` is unchanged when the count is below the configured limit, including
+at `limit - 1`. At or above it, `422` with JSON `ErrorResponse` is returned. Authentication still
+runs first. See [active habits per client](#active-habits-per-client).
 
 ## 2. List habits
 
@@ -423,7 +458,7 @@ POST /habits/{id}/unarchive
 
 No body. Sets `archived = false`.
 
-Idempotent — a repeated `unarchive` is a no-op.
+Idempotent for the archive flag — a repeated `unarchive` still performs its save and publishes the dashboard event.
 
 **Response:** `200 OK`, `HabitResponse`.
 
@@ -431,6 +466,12 @@ Idempotent — a repeated `unarchive` is a no-op.
 |--------|-----------|
 | `200` | Restored from archive |
 | `404` | Does not exist, or is owned by another client |
+| `422` | The habit is archived and restoring it would exceed the active-habit quota |
+
+**Active-habit quota:** restoring an archived habit returns `422` when the client's active count
+is at or above the configured limit. The habit stays archived. An already active habit still
+returns `200`, is saved and emits its dashboard event as before, with no quota count query.
+The existing `404` ownership behavior is unchanged. See [active habits per client](#active-habits-per-client).
 
 ## 10. Completion history
 
@@ -1238,7 +1279,9 @@ Behavior:
   name round trip; a reader must account for this when importing it back.
 - **Excel and UTF-8 without a BOM.** Some Excel versions require explicitly importing the file as
   UTF-8 to display names correctly. A BOM is intentionally not added.
-- **Whole response in memory, accepted for this version.** The date range is bounded, but the
-  number of active habits per client is not capped, so the window does not impose a hard memory
-  bound. No habit quota or streaming is added by this endpoint.
+- **Whole response in memory, narrowed by the active-habit quota (2026-12-07).** For clients
+  within the configured limit, an export has at most `366 × habits.max-active-per-client` rows,
+  **36,600** at the default 100. Legacy clients already above the limit are not trimmed and remain
+  an exception. The memory concern is narrowed, not fully resolved; the response is still buffered.
+  The bulk-complete limit remains an independent 100 IDs.
 - **Point-in-time.** A completion made a moment later is absent from an earlier export.

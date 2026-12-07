@@ -243,3 +243,8 @@ curl -s "http://localhost:8080/habits/week-overview?week=2026-W49" -H "$KEY"
 # 27. CSV completion export (required inclusive window, maximum 366 days)
 curl -s "http://localhost:8080/habits/export?from=2026-01-01&to=2026-03-31" -H "$KEY" -H "Accept: text/csv" -o habit-completions.csv
 curl -i "http://localhost:8080/habits/export?from=2026-01-01&to=2026-03-31" -H "$KEY" -H "Accept: text/csv"
+
+# Active-habit quota: with KEY belonging to a client already at its configured limit,
+# expect 422 and {"error":"Active habit limit reached (100). Archive or delete a habit first."}
+# (The number in the message is the configured value.)
+curl -i -X POST http://localhost:8080/habits -H "$KEY" -H "Content-Type: application/json" -d '{"name":"Read"}'
